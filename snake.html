@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a2e;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    font-family: 'Courier New', monospace;
+    color: #eee;
+  }
+  h1 { font-size: 2rem; letter-spacing: 6px; color: #4ecca3; margin-bottom: 12px; }
+  #score-board {
+    display: flex;
+    gap: 40px;
+    margin-bottom: 16px;
+    font-size: 1rem;
+    letter-spacing: 2px;
+    color: #a0a0c0;
+  }
+  #score-board span { color: #fff; font-weight: bold; }
+  canvas {
+    border: 2px solid #4ecca3;
+    border-radius: 4px;
+    display: block;
+  }
+  #overlay {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  #overlay h2 { font-size: 1.6rem; color: #ff6b6b; letter-spacing: 4px; }
+  #overlay p { color: #a0a0c0; font-size: 0.9rem; letter-spacing: 1px; }
+  #overlay.hidden { display: none; }
+  #instructions {
+    margin-top: 14px;
+    font-size: 0.78rem;
+    color: #555577;
+    letter-spacing: 1px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<h1>SNAKE</h1>
+<div id="score-board">
+  SCORE: <span id="score">0</span>
+  &nbsp;&nbsp;
+  BEST: <span id="best">0</span>
+</div>
+<div style="position:relative">
+  <canvas id="c" width="400" height="400"></canvas>
+  <div id="overlay">
+    <h2 id="overlay-title">READY?</h2>
+    <p id="overlay-msg">Press SPACE or tap to start</p>
+  </div>
+</div>
+<div id="instructions">WASD / Arrow keys to steer &nbsp;|&nbsp; SPACE to pause</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const COLS = 20, ROWS = 20;
+const CELL = canvas.width / COLS;
+
+const DIR = { UP:[0,-1], DOWN:[0,1], LEFT:[-1,0], RIGHT:[1,0] };
+
+let snake, dir, nextDir, food, score, best, state, interval;
+// state: 'idle' | 'running' | 'paused' | 'dead'
+
+best = Number(localStorage.getItem('snake_best') || 0);
+
+function init() {
+  snake = [{x:10, y:10}, {x:9,y:10}, {x:8,y:10}];
+  dir = DIR.RIGHT;
+  nextDir = DIR.RIGHT;
+  score = 0;
+  placeFood();
+  updateScore();
+}
+
+function placeFood() {
+  const occupied = new Set(snake.map(s => `${s.x},${s.y}`));
+  let f;
+  do { f = {x: Math.floor(Math.random()*COLS), y: Math.floor(Math.random()*ROWS)}; }
+  while (occupied.has(`${f.x},${f.y}`));
+  food = f;
+}
+
+function step() {
+  dir = nextDir;
+  const head = {x: snake[0].x + dir[0], y: snake[0].y + dir[1]};
+
+  // wall collision
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) { die(); return; }
+  // self collision
+  if (snake.some(s => s.x === head.x && s.y === head.y)) { die(); return; }
+
+  snake.unshift(head);
+
+  if (head.x === food.x && head.y === food.y) {
+    score++;
+    if (score > best) { best = score; localStorage.setItem('snake_best', best); }
+    updateScore();
+    placeFood();
+  } else {
+    snake.pop();
+  }
+  draw();
+}
+
+function die() {
+  clearInterval(interval);
+  state = 'dead';
+  showOverlay('GAME OVER', `Score: ${score} — Press SPACE to restart`);
+  draw();
+}
+
+function draw() {
+  ctx.fillStyle = '#0f0f1e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // grid (subtle)
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x <= COLS; x++) { ctx.beginPath(); ctx.moveTo(x*CELL,0); ctx.lineTo(x*CELL,canvas.height); ctx.stroke(); }
+  for (let y = 0; y <= ROWS; y++) { ctx.beginPath(); ctx.moveTo(0,y*CELL); ctx.lineTo(canvas.width,y*CELL); ctx.stroke(); }
+
+  // food
+  ctx.fillStyle = '#ff6b6b';
+  ctx.beginPath();
+  ctx.arc(food.x*CELL + CELL/2, food.y*CELL + CELL/2, CELL/2 - 2, 0, Math.PI*2);
+  ctx.fill();
+
+  // snake
+  snake.forEach((seg, i) => {
+    const t = i / snake.length;
+    ctx.fillStyle = i === 0 ? '#4ecca3' : `hsl(${160 - t*40}, 70%, ${50 - t*15}%)`;
+    ctx.beginPath();
+    ctx.roundRect(seg.x*CELL+1, seg.y*CELL+1, CELL-2, CELL-2, i===0 ? 4 : 2);
+    ctx.fill();
+  });
+}
+
+function updateScore() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('best').textContent = best;
+}
+
+function showOverlay(title, msg) {
+  document.getElementById('overlay').classList.remove('hidden');
+  document.getElementById('overlay-title').textContent = title;
+  document.getElementById('overlay-msg').textContent = msg;
+}
+
+function hideOverlay() {
+  document.getElementById('overlay').classList.add('hidden');
+}
+
+function start() {
+  init();
+  draw();
+  hideOverlay();
+  state = 'running';
+  interval = setInterval(step, 130);
+}
+
+function togglePause() {
+  if (state === 'running') {
+    clearInterval(interval);
+    state = 'paused';
+    showOverlay('PAUSED', 'Press SPACE to continue');
+  } else if (state === 'paused') {
+    hideOverlay();
+    state = 'running';
+    interval = setInterval(step, 130);
+  }
+}
+
+const opposite = ([dx,dy]) => [-dx,-dy];
+
+document.addEventListener('keydown', e => {
+  const map = {
+    ArrowUp: DIR.UP, ArrowDown: DIR.DOWN, ArrowLeft: DIR.LEFT, ArrowRight: DIR.RIGHT,
+    w: DIR.UP, s: DIR.DOWN, a: DIR.LEFT, d: DIR.RIGHT,
+    W: DIR.UP, S: DIR.DOWN, A: DIR.LEFT, D: DIR.RIGHT,
+  };
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (state === 'idle' || state === 'dead') start();
+    else togglePause();
+    return;
+  }
+  const d = map[e.key];
+  if (!d) return;
+  e.preventDefault();
+  const [ox,oy] = opposite(dir);
+  if (!(d[0]===ox && d[1]===oy)) nextDir = d;
+});
+
+// touch support
+let touchStart = null;
+canvas.addEventListener('touchstart', e => { touchStart = e.touches[0]; }, {passive:true});
+canvas.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.clientX;
+  const dy = e.changedTouches[0].clientY - touchStart.clientY;
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+    if (state === 'idle' || state === 'dead') start();
+    else togglePause();
+    return;
+  }
+  if (Math.abs(dx) > Math.abs(dy)) nextDir = dx > 0 ? DIR.RIGHT : DIR.LEFT;
+  else nextDir = dy > 0 ? DIR.DOWN : DIR.UP;
+  touchStart = null;
+}, {passive:true});
+
+// init display
+state = 'idle';
+init();
+draw();
+</script>
+</body>
+</html>
